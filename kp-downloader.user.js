@@ -1,25 +1,22 @@
 // ==UserScript==
 // @name         KinoPub Download button
 // @namespace    http://tampermonkey/
-// @version      0.1010
+// @version      0.1011
 // @description  Injects a dropdown button to download the current episode/movie from KinoPub website
 // @author       MrModest
 // @match        https://*.kinopub.ru/item/view/*
 // @match        https://kino.pub/item/view/*
 // @match        https://*.qil.ovh/item/view/*
+// @match        https://*.kkj.ovh/item/view/*
 // @grant        none
 // ==/UserScript==
 
 (async function() {
   'use strict';
 
-  const ACCESS_TOKEN = '7f2mskguqg0r23xk9corrzazvx56j8mg';
+  const ACCESS_TOKEN = '<YOUR_ACCESS_TOKEN>'; // see README
 
-  try {
-    injectLinks()
-  } catch (error) {
-    console.error('Something went wrong in KinoPub userscript!', error);
-  }
+  injectLinks().catch(error => console.error('Something went wrong in KinoPub userscript!', error));
 
   /**
    * @typedef { import('./models').ItemResponse} ItemResponse
@@ -28,16 +25,27 @@
    */
 
   async function injectLinks() {
-    const episodeData = getEpisodeData();
-    const media = await getMediaData(episodeData.mediaId);
-    const isTvSeries = media.type === 'serial';
+    const container = document.createElement('div');
+    container.id = 'kp-downloader';
+    container.style.display = 'contents'; // keep the page's own button layout
+    getInjectRoot().appendChild(container);
 
-    const allEpisodes = getEpisodeUrls(media)
+    const media = await getMediaData(getEpisodeData().mediaId);
+    const render = () => container.replaceChildren(...getDropdowns(media));
+    render();
+    // The new player switches episodes via history.replaceState, without reloading the page
+    window.navigation?.addEventListener('currententrychange', render);
+  }
 
-    const episode = isTvSeries 
-      ? allEpisodes
-          .find(e => e.season === episodeData.season && e.episode === episodeData.episode)
-      : allEpisodes[0];
+  /**
+   * @param {Item} media
+   * @returns {Element[]}
+   */
+  function getDropdowns(media) {
+    const isTvSeries = !!media.seasons;
+    const { season, episode: number } = getEpisodeData();
+    const allEpisodes = getEpisodeUrls(media);
+    const episode = allEpisodes.find(e => e.season === season && e.episode === number) || allEpisodes[0];
 
     const options = episode.options
       .map(f => ({ 
@@ -53,18 +61,18 @@
         filename: s.filename
       }))
 
-    const qualityDropdownHtml = getDropdownEl(options, isTvSeries, 'Movie');
-    const subtitlesDropdownHtml = getDropdownEl(subtitles, isTvSeries, 'Subtitles');
-
-    const rootEl = getInjectRoot(isTvSeries);
-    rootEl.appendChild(qualityDropdownHtml);
-    rootEl.appendChild(subtitlesDropdownHtml);
-    if (isTvSeries) {
-      rootEl.appendChild(getDownloadBulkDropdownEl(media, '1080p', episode.season))
-      rootEl.appendChild(getDownloadSubtitlesBulkDropdownEl(media, subtitles.map(s => s.text), episode.season))
+    const dropdowns = [getDropdownEl(options, isTvSeries ? episode.filename : 'Movie')];
+    if (subtitles.length > 0) {
+      dropdowns.push(getDropdownEl(subtitles, 'Subtitles'));
     }
+    if (isTvSeries) {
+      dropdowns.push(getDownloadBulkDropdownEl(media, '1080p', episode.season));
+      if (subtitles.length > 0) {
+        dropdowns.push(getDownloadSubtitlesBulkDropdownEl(media, subtitles.map(s => s.text), episode.season));
+      }
+    }
+    return dropdowns;
   }
-
 
   function getEpisodeData() {
     const data = window.location.pathname.matchAll(/\/item\/view\/(\d+)(\/s(\d+)e(\d+))?/g).next(); // '/item/view/12939/s1e2'
@@ -75,61 +83,57 @@
     });
   }
 
-  function getInjectRoot(isTvSeries) {
-    if (isTvSeries) {
-      return document.querySelector('button[data-target="#report"]').parentElement;
-    }
-    return document.querySelector('#movie-status').parentElement;
+  function getInjectRoot() {
+    return document.querySelector('.kp-stack') // new UI
+      || (document.querySelector('button[data-target="#report"]') || document.querySelector('#movie-status')).parentElement; // old UI
+  }
+
+  /**
+   * @param {string} label
+   * @param {string} itemsHtml
+   * @returns {Element}
+   */
+  function createDropdown(label, itemsHtml) {
+    const wrapper = document.createElement('div');
+
+    // data-bs-toggle is for the new UI (Bootstrap 5), data-toggle for the old one (Bootstrap 4)
+    wrapper.innerHTML = `
+      <div class="dropdown">
+        <button class="btn btn-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+          ${label}
+        </button>
+        <div class="dropdown-menu" style="max-height: 50vh; overflow-y: auto;">
+          ${itemsHtml}
+        </div>
+      </div>
+    `;
+
+    return wrapper.firstElementChild;
   }
 
   /**
    * 
    * @param {DropdownItem[]} options 
+   * @param {string} name
    * @returns 
    */
-  function getDropdownEl(options, isTvSeries, defaultName) {
-    const wrapper = document.createElement('div');
-    const filename = (!isTvSeries || defaultName === 'Subtitles') ? defaultName : options[0].filename;
-
-    wrapper.innerHTML = `
-      <div class="btn-group" style="padding: 5px">
-        <button class="btn btn-outline b-success btn-sm dropdown-toggle" type="button" id="downloadButton" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-          Download (${filename})
-        </button>
-        <div class="dropdown-menu" aria-labelledby="downloadButton">
-          ${
-            options
-              .map(o => `<a class="dropdown-item" href="${o.url}" download="${o.filename}" style="font-family: monospace, monospace;">${o.text}</a>`)
-              .join('\n')
-          }
-        </div>
-      </div>
-    `;
-
-    return wrapper.firstElementChild;
+  function getDropdownEl(options, name) {
+    return createDropdown(`Download (${name})`, options
+      .map(o => `<a class="dropdown-item" href="${o.url}" download="${o.filename}" style="font-family: monospace, monospace;">${o.text}</a>`)
+      .join('\n'));
   }
 
   function getDownloadBulkDropdownEl(media, quality, season) {
     const downloadMeta = 'data:text/json;charset=utf-8,'
 
-    const wrapper = document.createElement('div');
     const filename = `JDownloader2${season ? '-' + season : ''}.crawljob`;
     const jsonSeson = downloadMeta + encodeURIComponent(JSON.stringify(getCrawljobJson(media, quality, season)));
     const jsonAll = downloadMeta + encodeURIComponent(JSON.stringify(getCrawljobJson(media, quality)));
 
-    wrapper.innerHTML = `
-      <div class="btn-group" style="padding: 5px">
-        <button class="btn btn-outline b-success btn-sm dropdown-toggle" type="button" id="downloadButton" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-          Download (.crawlJob)
-        </button>
-        <div class="dropdown-menu" aria-labelledby="downloadButton">
-          <a class="dropdown-item" href="${jsonSeson}" download="${filename}">Whole season (${season})</a>
-          <a class="dropdown-item" href="${jsonAll}" download="${filename}">Whole TV Series</a>
-        </div>
-      </div>
-    `;
-
-    return wrapper.firstElementChild;
+    return createDropdown('Download (.crawlJob)', `
+      <a class="dropdown-item" href="${jsonSeson}" download="${filename}">Whole season (${season})</a>
+      <a class="dropdown-item" href="${jsonAll}" download="${filename}">Whole TV Series</a>
+    `);
   }
 
   /**
@@ -142,8 +146,6 @@
   function getDownloadSubtitlesBulkDropdownEl(media, subLangs, season) {
     const downloadMeta = 'data:text/json;charset=utf-8,'
 
-    const wrapper = document.createElement('div');
-
     const options = subLangs.map(lang => ({
       lang: lang,
       filename: `JDownloader2${season ? '-' + season : ''}-${lang}.crawljob`,
@@ -151,26 +153,13 @@
       jsonAll: downloadMeta + encodeURIComponent(JSON.stringify(getCrawljobJsonForSubtitles(media, lang)))
     }))
 
-    wrapper.innerHTML = `
-      <div class="btn-group" style="padding: 5px">
-        <button class="btn btn-outline b-success btn-sm dropdown-toggle" type="button" id="downloadButton" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-          Download subtitles (.crawlJob)
-        </button>
-        <div class="dropdown-menu" aria-labelledby="downloadButton">
-          ${
-            options
-              .map(o => `
-                <span>- - ${o.lang} - -<span>
-                <a class="dropdown-item" href="${o.jsonSeson}" download="${o.filename}">For whole season (${season})</a>
-                <a class="dropdown-item" href="${o.jsonAll}" download="${o.filename}">For whole TV Series</a>
-              `)
-              .join('\n')
-          }
-        </div>
-      </div>
-    `;
-
-    return wrapper.firstElementChild;
+    return createDropdown('Subtitles (.crawlJob)', options
+      .map(o => `
+        <h6 class="dropdown-header">${o.lang}</h6>
+        <a class="dropdown-item" href="${o.jsonSeson}" download="${o.filename}">For whole season (${season})</a>
+        <a class="dropdown-item" href="${o.jsonAll}" download="${o.filename}">For whole TV Series</a>
+      `)
+      .join('\n'));
   }
 
   /**
@@ -200,7 +189,7 @@
    * @returns 
    */
   function getEpisodeUrls(media) {
-    const isTvSeries = (media.videos || []).length === 0
+    const isTvSeries = !!media.seasons
 
     const episodes = media.seasons
       ? media.seasons.flatMap(s => s.episodes)
@@ -248,7 +237,7 @@
       .filter(e => season === undefined || e.season === season)
       .map(e => 
         ({
-          text: e.options.find(f => f.quality === quality).url,
+          text: (e.options.find(f => f.quality === quality) || e.options[0]).url,
           filename: `e${e.episode}.mp4`,
           packageName: `s${e.season}`,
           autoStart: "TRUE",
@@ -270,8 +259,9 @@
 
     return episodes
       .filter(e => season === undefined || e.season === season)
-      .map(e => {
+      .flatMap(e => {
         const sub = e.subtitles.find(s => s.lang === subLang)
+        if (!sub) return [];
 
         return ({
           text: sub.url,

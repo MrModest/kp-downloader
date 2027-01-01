@@ -2,6 +2,12 @@
 
 Install [Tampermonkey](https://www.tampermonkey.net/) extension first. Than clin on 'Raw' button in GitHub - The extension will catch the script file and suggest to install the userscript.
 
+# Access token
+
+The script needs your own KinoPub API access token. After installing, open the script in the Tampermonkey editor and replace `<YOUR_ACCESS_TOKEN>` with it. Updating the script resets this line, so keep a copy of the token.
+
+You can get a token with `activation.py` (call `run_activation()` in `main()`).
+
 # JDownloader2
 
 If you use this download manager, the script gives you a `.crawljob` file for bulk downloading of the whole season or the whole TV Show.
