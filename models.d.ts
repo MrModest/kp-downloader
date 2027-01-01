@@ -1,3 +1,5 @@
+/* KinoPub API */
+
 export interface ItemResponse {
     status: number;
     item:   Item;
@@ -172,8 +174,45 @@ export interface Trailer {
     url:  string;
 }
 
-export interface DropdownItem {
-    url: string;
-    text: string;
-    filename: string
+/* Userscript */
+
+export interface PageLocation {
+    mediaId: string;
+    season:  number; // 0 if the URL doesn't name an episode
+    episode: number;
+}
+
+export interface Media {
+    isSeries: boolean;
+    episodes: MediaEpisode[]; // a movie has one episode
+}
+
+export interface MediaEpisode {
+    season:    number;
+    number:    number;
+    videos:    DownloadFile[]; // one per quality, never empty
+    subtitles: DownloadFile[]; // one per language
+}
+
+export interface DownloadFile {
+    label:    string; // quality or language
+    url:      string;
+    filename: string;
+}
+
+export interface GeneratedFile {
+    label:      string;
+    filename:   string;
+    getContent: () => string; // called on click
+}
+
+export interface MenuHeader {
+    header: string;
+}
+
+export type MenuItem = DownloadFile | GeneratedFile | MenuHeader;
+
+export interface Menu {
+    label: string;
+    items: MenuItem[];
 }
