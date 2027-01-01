@@ -4,7 +4,7 @@ Install [Tampermonkey](https://www.tampermonkey.net/) extension first. Than clin
 
 # Access token
 
-The script needs your own KinoPub API access token. After installing, open the script in the Tampermonkey editor and replace `<YOUR_ACCESS_TOKEN>` with it. Updating the script resets this line, so keep a copy of the token.
+The script needs your own KinoPub API access token. On the first run it shows a 'Set access token' button instead of the download menus. Click it and paste the token. Tampermonkey stores the token outside the script, so it survives updates. The button comes back if the API rejects the token.
 
 You can get a token with `activation.py` (call `run_activation()` in `main()`).
 

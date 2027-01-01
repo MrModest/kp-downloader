@@ -8,13 +8,14 @@
 // @match        https://kino.pub/item/view/*
 // @match        https://*.qil.ovh/item/view/*
 // @match        https://*.kkj.ovh/item/view/*
-// @grant        none
+// @grant        GM_getValue
+// @grant        GM_setValue
 // ==/UserScript==
 
 (async function() {
   'use strict';
 
-  const ACCESS_TOKEN = '<YOUR_ACCESS_TOKEN>'; // see README
+  const TOKEN_KEY = 'access_token'; // key in the userscript manager's storage, not the token itself
 
   injectLinks().catch(error => console.error('Something went wrong in KinoPub userscript!', error));
 
@@ -31,6 +32,11 @@
     getInjectRoot().appendChild(container);
 
     const media = await getMediaData(getEpisodeData().mediaId);
+    if (!media) {
+      container.replaceChildren(getTokenButtonEl());
+      return;
+    }
+
     const render = () => container.replaceChildren(...getDropdowns(media));
     render();
     // The new player switches episodes via history.replaceState, without reloading the page
@@ -86,6 +92,21 @@
   function getInjectRoot() {
     return document.querySelector('.kp-stack') // new UI
       || (document.querySelector('button[data-target="#report"]') || document.querySelector('#movie-status')).parentElement; // old UI
+  }
+
+  function getTokenButtonEl() {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-secondary';
+    button.textContent = 'Set access token';
+    button.addEventListener('click', () => {
+      const token = (prompt('KinoPub API access token (see README)') || '').trim();
+      if (token) {
+        GM_setValue(TOKEN_KEY, token);
+        location.reload();
+      }
+    });
+    return button;
   }
 
   /**
@@ -165,11 +186,17 @@
   /**
    * Get media by id
    * @param {number} mediaId 
-   * @returns {Promise<Item>}
+   * @returns {Promise<Item|null>} null if the access token is missing or rejected
    */
   async function getMediaData(mediaId) {
+    const token = GM_getValue(TOKEN_KEY, '');
+    if (!token) return null;
+
     try {
-      const r = await fetch(`https://api.service-kp.com/v1/items/${mediaId}?access_token=${ACCESS_TOKEN}`);
+      const r = await fetch(`https://api.service-kp.com/v1/items/${mediaId}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (r.status === 401) return null;
       /** @type {ItemResponse|undefined} */
       const response = await r.json();
 
